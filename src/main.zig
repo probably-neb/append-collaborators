@@ -3,6 +3,10 @@ const Allocator = std.mem.Allocator;
 
 const str8 = []const u8;
 
+const USAGE =
+    \\Usage: append-collaborators [REVSETS]... [ -a | --co-author ] [AUTHORS]...
+;
+
 pub fn main() !void {
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     const arena = arena_state.allocator();
@@ -13,18 +17,40 @@ pub fn main() !void {
     var authors: std.ArrayList([]const u8) = .empty;
 
     while (args.next()) |arg| {
+        if (arg.len == 0) {
+            continue;
+        }
         if (std.mem.eql(u8, arg, "--co-author") or std.mem.eql(u8, arg, "-a")) {
             break;
+        }
+        if (arg[0] == '-') {
+            std.debug.print("Invalid argument: {s}\n{s}\n", .{ arg, USAGE });
+            return;
         }
         try revisions.append(arena, arg);
     }
 
     while (args.next()) |arg| {
+        if (arg.len == 0) {
+            continue;
+        }
         try authors.append(arena, arg);
     }
 
+    if (revisions.items.len == 0) {
+        std.debug.print("No revisions provided\n{s}\n", .{USAGE});
+        return;
+    }
+
+    if (authors.items.len == 0) {
+        std.debug.print("No authors provided\n{s}\n", .{USAGE});
+        return;
+    }
+
     for (revisions.items) |revision| {
-        try append_collaborators(arena, revision, authors.items);
+        append_collaborators(arena, revision, authors.items) catch |err| {
+            std.debug.print("Failed to append collaborators to revision {s}: {t}\n", .{ revision, err });
+        };
     }
 }
 
@@ -45,6 +71,10 @@ fn cmd(alloc: Allocator, argv: []const str8) !str8 {
         .allocator = alloc,
         .argv = argv,
     });
+    if (child.term != .Exited or child.term.Exited != 0) {
+        std.debug.print("{s}\n", .{child.stderr});
+        return error.CommandFailed;
+    }
     return child.stdout;
 }
 
