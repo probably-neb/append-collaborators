@@ -1,5 +1,7 @@
 const std = @import("std");
-const lib = @import("lib");
+const Allocator = std.mem.Allocator;
+
+const str8 = []const u8;
 
 pub fn main() !void {
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
@@ -22,6 +24,39 @@ pub fn main() !void {
     }
 
     for (revisions.items) |revision| {
-        try lib.append_collaborators(arena, revision, authors.items);
+        try append_collaborators(arena, revision, authors.items);
     }
+}
+
+fn append_collaborators(alloc: Allocator, revision: str8, authors: []const str8) !void {
+    const description = try get_revision_description(alloc, revision);
+    var buf: std.Io.Writer.Allocating = .init(alloc);
+    try buf.writer.writeAll(description);
+    for (authors) |author| {
+        try buf.writer.writeByte('\n');
+        try fmt_author_as_coauthor(&buf.writer, author);
+    }
+    _ = try cmd(alloc, &.{ "jj", "describe", revision, "--message", buf.written() });
+}
+
+/// Returns stdout
+fn cmd(alloc: Allocator, argv: []const str8) !str8 {
+    const child = try std.process.Child.run(.{
+        .allocator = alloc,
+        .argv = argv,
+    });
+    return child.stdout;
+}
+
+fn get_revision_description(alloc: Allocator, revision: str8) !str8 {
+    return cmd(alloc, &.{ "jj", "show", revision, "--template", "description", "--no-patch" });
+}
+
+fn fmt_author_as_coauthor(writer: *std.Io.Writer, author: str8) !void {
+    try writer.writeAll("Co-Authored-By: ");
+    try writer.writeByte(std.ascii.toUpper(author[0]));
+    try writer.writeAll(author[1..]);
+    try writer.writeAll(" <");
+    try writer.writeAll(author);
+    try writer.writeAll("@zed.dev>");
 }
