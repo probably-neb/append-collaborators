@@ -47,7 +47,14 @@ pub fn main() !void {
         return;
     }
 
+    var expanded_revisions = std.ArrayListUnmanaged(str8).empty;
     for (revisions.items) |revision| {
+        expand_revisions(arena, &expanded_revisions, &.{revision}) catch |err| {
+            std.debug.print("Failed to expand revision {s}: {t}\n", .{ revision, err });
+        };
+    }
+
+    for (expanded_revisions.items) |revision| {
         append_collaborators(arena, revision, authors.items) catch |err| {
             std.debug.print("Failed to append collaborators to revision {s}: {t}\n", .{ revision, err });
         };
@@ -76,6 +83,16 @@ fn cmd(alloc: Allocator, argv: []const str8) !str8 {
         return error.CommandFailed;
     }
     return child.stdout;
+}
+
+fn expand_revisions(alloc: Allocator, expanded: *std.ArrayListUnmanaged(str8), revisions: []const str8) !void {
+    for (revisions) |rev| {
+        const commit_ids = try cmd(alloc, &.{ "jj", "log", "-r", rev, "--template", "concat(change_id.shortest(), \"\\n\")", "--no-graph" });
+        var lines = std.mem.tokenizeScalar(u8, commit_ids, '\n');
+        while (lines.next()) |line| {
+            try expanded.append(alloc, line);
+        }
+    }
 }
 
 fn get_revision_description(alloc: Allocator, revision: str8) !str8 {
